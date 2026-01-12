@@ -98,17 +98,28 @@ class LabelApp(ctk.CTk):
 
     def _build_tab_content(self, tab_name, config):
         tab_frame = self.tab_view.tab(tab_name)
-        tab_frame.grid_columnconfigure(0, weight=1)
         
-        # Model Path Selection
+        # Configure Grid: 2 Columns
+        # Col 0: Fields (Weight 1)
+        # Col 1: Preview (Weight 1)
+        tab_frame.grid_columnconfigure(0, weight=1)
+        tab_frame.grid_columnconfigure(1, weight=1)
+        tab_frame.grid_rowconfigure(1, weight=1) # Row 1 is the main content area
+        
+        # --- Row 0: Model Path (Spans both columns) ---
         model_frame = ctk.CTkFrame(tab_frame)
-        model_frame.grid(row=0, column=0, padx=10, pady=10, sticky="ew")
+        model_frame.grid(row=0, column=0, columnspan=2, padx=10, pady=10, sticky="ew")
         
         ctk.CTkLabel(model_frame, text="Model 格式檔 (.btw):").pack(side="left", padx=10)
         
-        # Model path variable
         model_var = tk.StringVar(value=config["default_model"])
-        self.tab_data[tab_name] = {"model_path": model_var, "fields": {}}
+        # Store data structure
+        # Add 'preview_image_label' to store the widget reference
+        self.tab_data[tab_name] = {
+            "model_path": model_var, 
+            "fields": {},
+            "preview_label": None 
+        }
         
         entry_model = ctk.CTkEntry(model_frame, textvariable=model_var, width=400)
         entry_model.pack(side="left", padx=10, expand=True, fill="x")
@@ -117,10 +128,9 @@ class LabelApp(ctk.CTk):
                                          command=lambda v=model_var: self.browse_file(v, [("BarTender", "*.btw")]))
         btn_browse_model.pack(side="left", padx=10)
 
-        # Fields Area
+        # --- Row 1, Col 0: Fields Area (Left) ---
         fields_frame = ctk.CTkScrollableFrame(tab_frame, label_text="標籤內容資訊")
         fields_frame.grid(row=1, column=0, padx=10, pady=10, sticky="nsew")
-        tab_frame.grid_rowconfigure(1, weight=1)
 
         row_idx = 0
         for field in config["fields"]:
@@ -129,15 +139,82 @@ class LabelApp(ctk.CTk):
             field_var = tk.StringVar()
             self.tab_data[tab_name]["fields"][field] = field_var
             
-            entry = ctk.CTkEntry(fields_frame, textvariable=field_var, width=300)
+            entry = ctk.CTkEntry(fields_frame, textvariable=field_var, width=250)
             entry.grid(row=row_idx, column=1, padx=10, pady=5, sticky="ew")
             row_idx += 1
 
-        # Generate Button
+        # --- Row 1, Col 1: Preview Area (Right) ---
+        preview_frame = ctk.CTkFrame(tab_frame)
+        preview_frame.grid(row=1, column=1, padx=10, pady=10, sticky="nsew")
+        preview_frame.grid_rowconfigure(0, weight=1)
+        preview_frame.grid_columnconfigure(0, weight=1)
+
+        # Image Label (Placeholder initially)
+        lbl_preview = ctk.CTkLabel(preview_frame, text="[預覽圖將顯示於此]", 
+                                   fg_color=("white", "gray30"), corner_radius=6)
+        lbl_preview.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
+        
+        self.tab_data[tab_name]["preview_label"] = lbl_preview
+
+        # Update Preview Button
+        btn_preview = ctk.CTkButton(preview_frame, text="更新預覽圖", 
+                                    fg_color="green", hover_color="darkgreen",
+                                    command=lambda t=tab_name: self.update_preview_action(t))
+        btn_preview.grid(row=1, column=0, padx=10, pady=10)
+
+
+        # --- Row 2: Generate Button (Spans both columns) ---
         btn_generate = ctk.CTkButton(tab_frame, text=f"生成 {tab_name} .btw", 
                                      height=40, font=ctk.CTkFont(size=16, weight="bold"),
                                      command=lambda t=tab_name: self.generate_label_action(t))
-        btn_generate.grid(row=2, column=0, padx=20, pady=20, sticky="ew")
+        btn_generate.grid(row=2, column=0, columnspan=2, padx=20, pady=20, sticky="ew")
+
+    def update_preview_action(self, tab_name):
+        from PIL import Image, ImageTk
+        
+        model_path = self.tab_data[tab_name]["model_path"].get()
+        if not os.path.exists(model_path):
+             messagebox.showwarning("警告", f"找不到 Model 檔案: {model_path}")
+             return
+
+        # Prepare Data
+        data_dict = {}
+        for field, var in self.tab_data[tab_name]["fields"].items():
+            data_dict[field] = var.get()
+            
+        # Temp image path - Use unique name per tab to avoid conflicts
+        # Sanitize tab name for filename
+        safe_tab_name = "".join([c for c in tab_name if c.isalnum() or c in (' ', '_', '-')]).rstrip()
+        base_dir = os.path.abspath(os.getcwd())
+        temp_img_path = os.path.join(base_dir, f"temp_preview_{safe_tab_name}.jpg")
+        
+        # Show Loading (Simple User Feedback)
+        self.tab_data[tab_name]["preview_label"].configure(text="載入預覽中...", image="")
+        self.update_idletasks() # Force UI update
+
+        try:
+            success, msg = self.bt_connector.get_preview_image(model_path, data_dict, temp_img_path)
+            
+            if success and os.path.exists(temp_img_path):
+                # Load Image
+                # Use a context manager or load immediately to avoid keeping file locked?
+                # Pillow's Image.open is lazy. We should load it.
+                pil_img = Image.open(temp_img_path)
+                pil_img.load() # Force load data into memory
+                 
+                # Resize to fit
+                # Max 600x600 (Increased for better visibility)
+                pil_img.thumbnail((600, 600))
+                
+                ctk_img = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=pil_img.size)
+                
+                # Update Label
+                self.tab_data[tab_name]["preview_label"].configure(image=ctk_img, text="")
+            else:
+                self.tab_data[tab_name]["preview_label"].configure(text=f"預覽失敗:\n{msg}")
+                
+        except Exception as e:
+            self.tab_data[tab_name]["preview_label"].configure(text=f"錯誤: {e}")
 
     def browse_file(self, string_var, file_types):
         path = filedialog.askopenfilename(filetypes=file_types)
@@ -209,6 +286,14 @@ class LabelApp(ctk.CTk):
         # Cleanup BarTender connection
         if self.bt_connector:
             self.bt_connector.quit()
+        
+        # Cleanup temp files if exists
+        import glob
+        base_dir = os.path.abspath(os.getcwd())
+        for temp_file in glob.glob(os.path.join(base_dir, "temp_preview_*.jpg")):
+            try: os.remove(temp_file)
+            except: pass
+            
         self.destroy()
 
 if __name__ == "__main__":

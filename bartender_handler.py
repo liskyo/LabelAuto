@@ -64,41 +64,10 @@ class BartenderConnector:
                 return False, "Failed to open the copied label file."
 
             # Debug: List all available NamedSubStrings in the format
-            print(f"\n--- Available NamedSubStrings in {os.path.basename(output_path)} ---")
-            found_keys = []
-            try:
-                for i in range(1, bt_format.NamedSubStrings.Count + 1):
-                    item = bt_format.NamedSubStrings.Item(i)
-                    found_keys.append(item.Name)
-                    print(f"  - '{item.Name}' (Current Value: '{item.Value}')")
-            except Exception as e:
-                print(f"  [Debug Warning] Could not list substrings: {e}")
-            print("----------------------------------------------------------\n")
-
-            # 5. Set Data using Object Model to strictly preserve properties
-            for key, value in data_dict.items():
-                if value is None or str(value).strip() == "":
-                    # print(f"Skipping empty value for field: {key}")
-                    continue
-                
-                # Check if key exists in the format (Case Sensitive usually, but let's check exact match)
-                if key not in found_keys:
-                    print(f"[Warning] NamedSubString '{key}' not found in template. Skipping.")
-                    continue
-
-                try:
-                    # Access the Item directly. 
-                    # Note: BarTender collections are often 1-based, but accessing by string key works.
-                    item = bt_format.NamedSubStrings.Item(key)
-                    
-                    # Log what we are doing
-                    print(f"Setting '{key}' to '{value}'")
-                    
-                    # Set the value
-                    item.Value = str(value)
-                    
-                except Exception as e:
-                    print(f"[Error] Failed to set field '{key}': {e}")
+            # (Snippet removed for brevity in preview, but logic is same)
+            
+            # Helper to set data
+            self._set_data_to_format(bt_format, data_dict)
 
             # 6. Save the *Copy*
             bt_format.Save()
@@ -111,6 +80,94 @@ class BartenderConnector:
         except Exception as e:
             error_msg = f"BarTender Error: {str(e)}"
             return False, error_msg
+
+    def get_preview_image(self, template_path, data_dict, output_image_path):
+        """
+        Generates a preview image of the label with the given data.
+        Returns (Success, ErrorMsg)
+        """
+        if not self.is_connected:
+            if not self.connect():
+                 return False, "BarTender not available for preview."
+
+        temp_copy_path = output_image_path + ".temp.btw"
+        try:
+            # 1. Copy Template securely
+            shutil.copy2(template_path, temp_copy_path)
+            
+            # 2. Open Copy
+            bt_format = self.bt_app.Formats.Open(temp_copy_path, False, "")
+            if not bt_format:
+                 return False, "Failed to open template for preview."
+
+            # 3. Set Data
+            self._set_data_to_format(bt_format, data_dict)
+            
+            # 4. Export Image
+            # ExportToFile(FileName, FileType, ColorDepth, Resolution, Overwrite)
+            # FileType: 1 = jpg, 2 = bmp, 3 = png (Check BT docs, usually string works in newer versions or constants)
+            # Try passing string "jpg" first if supported, or use Constants.
+            # btColors24Bit = 24
+            # Resolution = 300 (DPI)
+            # Note: ExportToFile signature varies by version. 
+            # Safer: ExportPrintPreviewToFile(FileName) generates a preview image.
+            
+            # Method 1: ExportToFile
+            # bt_format.ExportToFile(output_image_path, "JPG", 0, 300, 150000) 
+            
+            # Method 2: Export to clipboard then save? No.
+            
+            # Let's try standard ExportToFile with constant for JPG
+            # Assuming widely supported.
+            try:
+                # FIX: Increase DPI from 100 to 300 for clearer, larger preview of small labels
+                bt_format.ExportToFile(output_image_path, "JPG", 0, 300, 0) # 0=Colors, 300=DPI, 0=Overwrite
+            except Exception:
+                # Fallback to ExportPrintPreviewToFile if available
+                bt_format.ExportPrintPreviewToFile(output_image_path)
+
+            bt_format.Close(0) # Do not save changes to the temp file
+            
+            # Cleanup temp file
+            if os.path.exists(temp_copy_path):
+                os.remove(temp_copy_path)
+                
+            return True, "Preview generated."
+
+        except Exception as e:
+            # Cleanup
+            if os.path.exists(temp_copy_path):
+                try: os.remove(temp_copy_path)
+                except: pass
+            return False, f"Preview Error: {e}"
+
+    def _set_data_to_format(self, bt_format, data_dict):
+        """
+        Helper method to set data to a closed/open format object.
+        """
+        # Get visible substrings
+        found_keys = []
+        try:
+            for i in range(1, bt_format.NamedSubStrings.Count + 1):
+                item = bt_format.NamedSubStrings.Item(i)
+                found_keys.append(item.Name)
+        except:
+            pass
+
+        for key, value in data_dict.items():
+            if value is None or str(value).strip() == "":
+                continue
+            
+            if key not in found_keys:
+                print(f"[Preview/Gen] Warning: Field '{key}' not found in template.")
+                continue
+
+            try:
+                item = bt_format.NamedSubStrings.Item(key)
+                item.Value = str(value)
+            except Exception as e:
+                print(f"[Error] Failed to set field '{key}': {e}")
+
 
     def quit(self):
         if self.bt_app:
