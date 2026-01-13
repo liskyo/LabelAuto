@@ -34,7 +34,7 @@ def read_excel_data(file_path):
                 "PN": get_val("D8"),
                 "ModelName": get_val("D10"),
                 "SN": get_val("D12"),
-                "Carton NO": get_val("D14"),
+                "CartonNo": get_val("D14"),
                 "QTY": get_val("D16"),
                 "TO": get_to_val("D2")
             },

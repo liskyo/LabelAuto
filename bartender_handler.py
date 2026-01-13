@@ -103,30 +103,33 @@ class BartenderConnector:
             # 3. Set Data
             self._set_data_to_format(bt_format, data_dict)
             
-            # 4. Export Image
-            # ExportToFile(FileName, FileType, ColorDepth, Resolution, Overwrite)
-            # FileType: 1 = jpg, 2 = bmp, 3 = png (Check BT docs, usually string works in newer versions or constants)
-            # Try passing string "jpg" first if supported, or use Constants.
-            # btColors24Bit = 24
-            # Resolution = 300 (DPI)
-            # Note: ExportToFile signature varies by version. 
-            # Safer: ExportPrintPreviewToFile(FileName) generates a preview image.
-            
-            # Method 1: ExportToFile
-            # bt_format.ExportToFile(output_image_path, "JPG", 0, 300, 150000) 
-            
-            # Method 2: Export to clipboard then save? No.
-            
-            # Let's try standard ExportToFile with constant for JPG
-            # Assuming widely supported.
-            try:
-                # FIX: Increase DPI from 100 to 300 for clearer, larger preview of small labels
-                bt_format.ExportToFile(output_image_path, "JPG", 0, 300, 0) # 0=Colors, 300=DPI, 0=Overwrite
-            except Exception:
-                # Fallback to ExportPrintPreviewToFile if available
-                bt_format.ExportPrintPreviewToFile(output_image_path)
+            # CRITICAL FIX: Save and Close, then Re-open to force update.
+            # This ensures that when we ExportToFile, it renders the SAVED values,
+            # not a cached design view.
+            bt_format.Save()
+            bt_format.Close(2) # Close without saving (already saved)
 
-            bt_format.Close(0) # Do not save changes to the temp file
+            # Re-open for export
+            bt_format = self.bt_app.Formats.Open(temp_copy_path, False, "")
+            if not bt_format:
+                 return False, "Failed to reopen template for preview export."
+
+            # Debug: Verify Data
+            try:
+                debug_qty = bt_format.NamedSubStrings.Item("QTY").Value
+                print(f"[Preview Debug] Re-opened file QTY value is: {debug_qty}")
+            except:
+                pass
+
+            # 4. Export Image
+            print("[Preview] Exporting image via ExportToFile (after reopen)...")
+            try:
+                # ExportToFile(FileName, Type, Color, DPI, Overwrite)
+                bt_format.ExportToFile(output_image_path, "JPG", 0, 300, 1) 
+            except Exception as e:
+                return False, f"ExportToFile Failed: {e}"
+
+            bt_format.Close(2) # Close again
             
             # Cleanup temp file
             if os.path.exists(temp_copy_path):
@@ -144,27 +147,35 @@ class BartenderConnector:
     def _set_data_to_format(self, bt_format, data_dict):
         """
         Helper method to set data to a closed/open format object.
+        Uses iteration to safely find and set NamedSubStrings.
         """
-        # Get visible substrings
-        found_keys = []
+        # Create a map of Name -> Item Object
+        # This is safer than accessing Item(name) directly which sometimes fails in COM
+        item_map = {}
         try:
-            for i in range(1, bt_format.NamedSubStrings.Count + 1):
-                item = bt_format.NamedSubStrings.Item(i)
-                found_keys.append(item.Name)
-        except:
-            pass
+            for item in bt_format.NamedSubStrings:
+                item_map[item.Name] = item
+        except Exception:
+            # Fallback for older BT versions or specific COM issues
+            try:
+                for i in range(1, bt_format.NamedSubStrings.Count + 1):
+                    item = bt_format.NamedSubStrings.Item(i)
+                    item_map[item.Name] = item
+            except:
+                pass
 
         for key, value in data_dict.items():
             if value is None or str(value).strip() == "":
                 continue
             
-            if key not in found_keys:
+            if key not in item_map:
                 print(f"[Preview/Gen] Warning: Field '{key}' not found in template.")
                 continue
 
             try:
-                item = bt_format.NamedSubStrings.Item(key)
-                item.Value = str(value)
+                # Set value on the item object directly
+                # print(f"Setting {key} = {value}")
+                item_map[key].Value = str(value)
             except Exception as e:
                 print(f"[Error] Failed to set field '{key}': {e}")
 

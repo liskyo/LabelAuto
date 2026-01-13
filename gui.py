@@ -44,7 +44,7 @@ class LabelApp(ctk.CTk):
         self.tab_config = {
             "嘜頭貼紙": {
                 "default_model": get_model_path("嘜頭貼紙.btw"),
-                "fields": ["Header", "Header2", "SO", "PO", "PN", "ModelName", "SN", "Carton NO", "QTY", "TO"],
+                "fields": ["Header", "Header2", "SO", "PO", "PN", "ModelName", "SN", "CartonNo", "QTY", "TO"],
                 "data_key": "tab1" # key in excel_handler return dict
             },
             "產品貼紙": {
@@ -210,6 +210,10 @@ class LabelApp(ctk.CTk):
                 
                 # Update Label
                 self.tab_data[tab_name]["preview_label"].configure(image=ctk_img, text="")
+                
+                # Cleanup this specific temp file after loading into memory
+                try: os.remove(temp_img_path)
+                except: pass
             else:
                 self.tab_data[tab_name]["preview_label"].configure(text=f"預覽失敗:\n{msg}")
                 
