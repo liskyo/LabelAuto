@@ -21,7 +21,7 @@ def build_exe():
         "--noconfirm",
         "--onefile", 
         "--windowed",
-        "--name", "LabelSystem_v3",
+        "--name", "LabelSystem_v4_含中文版",
         "--collect-all", "customtkinter",
         "main.py"
     ]
@@ -30,7 +30,7 @@ def build_exe():
     try:
         subprocess.check_call(cmd, shell=True)
         print("\nBuild Complete!")
-        print(f"Executable is located in: {os.path.join(os.getcwd(), 'dist', 'LabelSystem_v3.exe')}")
+        print(f"Executable is located in: {os.path.join(os.getcwd(), 'dist', 'LabelSystem_v4_含中文版.exe')}")
         print("\nIMPORTANT DISTIBUTION NOTE:")
         print("Please copy the 'model' folder and '貼紙產出需用資訊.xlsx' to the same directory as the .exe before zipping/sending.")
     except subprocess.CalledProcessError as e:

@@ -21,8 +21,15 @@ def read_excel_data(file_path):
             return str(val) if val is not None else ""
 
         # Logic for "TO" field: strip < and >
+        # New Feature: If contains Chinese characters, return empty string
         def get_to_val(cell_ref):
             val = get_val(cell_ref)
+            
+            # Check for Chinese characters
+            for char in val:
+                if '\u4e00' <= char <= '\u9fff':
+                    return ""
+            
             return val.replace("<", "").replace(">", "")
 
         data = {
